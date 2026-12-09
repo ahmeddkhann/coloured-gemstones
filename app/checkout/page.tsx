@@ -1,12 +1,18 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { useCart } from "@/app/_components/cart/CartProvider";
-import { formatPrice } from "@/lib/currency";
+import { CheckoutSteps } from "@/app/_components/checkout/CheckoutSteps";
+import { OrderSummary } from "@/app/_components/checkout/OrderSummary";
+import {
+  isWalletMethod,
+  saveWalletPreview,
+  walletLabel,
+  type WalletMethod,
+} from "@/app/_components/checkout/walletPreview";
 
 const fieldClass =
   "mt-1 w-full rounded-xl border border-gold/30 bg-background px-4 py-3 text-sm outline-none focus:border-gold";
@@ -19,6 +25,7 @@ export default function CheckoutPage() {
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
   const [notes, setNotes] = useState("");
+  const [method, setMethod] = useState<"cod" | WalletMethod>("cod");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
 
@@ -64,6 +71,32 @@ export default function CheckoutPage() {
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setError("");
+
+    if (isWalletMethod(method)) {
+      saveWalletPreview({
+        method,
+        customer: {
+          name: name.trim(),
+          email: email.trim(),
+          phone: phone.trim(),
+          address: address.trim(),
+          notes: notes.trim(),
+        },
+        mobile: "",
+        accountName: "",
+        cnicLast6: "",
+        items: items.map((item) => ({
+          name: item.name,
+          quantity: item.quantity,
+          price: item.price,
+          image: item.image,
+        })),
+        subtotal,
+      });
+      router.push("/checkout/pay");
+      return;
+    }
+
     setPending(true);
 
     try {
@@ -123,8 +156,10 @@ export default function CheckoutPage() {
       </p>
       <h1 className="mt-3 font-serif text-4xl text-jewel">Place your order</h1>
       <p className="mt-2 text-sm text-ink-soft">
-        Cash on delivery. We will confirm by email.
+        Cash on delivery places a real order. EasyPaisa and JazzCash are a
+        preview only.
       </p>
+      {isWalletMethod(method) ? <CheckoutSteps current={1} /> : null}
 
       <div className="mt-10 grid gap-10 lg:grid-cols-[1.1fr_0.9fr]">
         <form onSubmit={submit} className="space-y-4">
@@ -179,6 +214,46 @@ export default function CheckoutPage() {
             />
           </label>
 
+          <fieldset>
+            <legend className="text-sm">Payment</legend>
+            <div className="mt-2 grid gap-2">
+              {(
+                [
+                  ["cod", "Cash on delivery", "Pay when the stone arrives."],
+                  [
+                    "easypaisa",
+                    "EasyPaisa",
+                    "Pay from an EasyPaisa mobile account.",
+                  ],
+                  ["jazzcash", "JazzCash", "Pay from a JazzCash mobile account."],
+                ] as const
+              ).map(([id, title, detail]) => (
+                <label
+                  key={id}
+                  className={`flex cursor-pointer gap-3 rounded-xl border px-4 py-3 ${
+                    method === id
+                      ? "border-jewel bg-jewel/5"
+                      : "border-gold/25"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="payment"
+                    className="mt-1 accent-[#0f3d2e]"
+                    checked={method === id}
+                    onChange={() => setMethod(id)}
+                  />
+                  <span>
+                    <span className="block text-sm text-jewel">{title}</span>
+                    <span className="mt-0.5 block text-xs text-ink-soft">
+                      {detail}
+                    </span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
           {error ? <p className="text-sm text-red-700">{error}</p> : null}
 
           <button
@@ -186,43 +261,23 @@ export default function CheckoutPage() {
             disabled={pending}
             className="rounded-full bg-jewel px-6 py-3 text-sm text-[#f7f1e8] disabled:opacity-60"
           >
-            {pending ? "Placing order…" : "Place order"}
+            {pending
+              ? "Placing order…"
+              : isWalletMethod(method)
+                ? `Continue with ${walletLabel(method)}`
+                : "Place order"}
           </button>
         </form>
 
-        <aside className="h-fit rounded-2xl border border-gold/25 bg-card p-5">
-          <h2 className="font-serif text-2xl text-jewel">Order summary</h2>
-          <ul className="mt-4 space-y-3">
-            {items.map((item) => (
-              <li key={item.gemstoneId} className="flex gap-3 text-sm">
-                <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-background">
-                  {item.image ? (
-                    <Image
-                      src={item.image}
-                      alt=""
-                      fill
-                      className="object-cover"
-                      sizes="56px"
-                    />
-                  ) : null}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-jewel">{item.name}</p>
-                  <p className="text-ink-soft">
-                    Qty {item.quantity} · {formatPrice(item.price)}
-                  </p>
-                </div>
-                <p className="shrink-0 text-jewel">
-                  {formatPrice(item.price * item.quantity)}
-                </p>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-5 border-t border-gold/20 pt-4 text-lg text-jewel">
-            Total{" "}
-            <span className="font-serif text-2xl">{formatPrice(subtotal)}</span>
-          </p>
-        </aside>
+        <OrderSummary
+          items={items.map((item) => ({
+            name: item.name,
+            quantity: item.quantity,
+            price: item.price,
+            image: item.image,
+          }))}
+          subtotal={subtotal}
+        />
       </div>
     </main>
   );
